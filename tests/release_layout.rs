@@ -9,7 +9,7 @@ fn read(rel: &str) -> String {
 #[test]
 fn release_assets_match_every_consumer() {
     let release = read(".github/workflows/release.yml");
-    let action = read("action/action.yml");
+    let action = read("action/install.sh");
     let install = read("install.sh");
     let formula = read("scripts/formula.sh");
     // Consumers download polygo-<tag>-<arch>-<os>.tar.gz.
@@ -72,6 +72,11 @@ fn release_assets_match_every_consumer() {
         "no service-account key belongs here"
     );
     assert!(deploy.contains("/health"), "{deploy}");
+    assert!(deploy.contains("if: github.repository == 'Na5co/polygo'"));
+    assert!(release.contains("github.repository == 'Na5co/polygo' &&"));
+    assert!(read("action/action.yml").contains("default: source"));
+    assert!(action.contains("https://github.com/doccstat/polygo/releases/download/"));
+    assert!(!action.contains("https://github.com/Na5co/"));
     // The formula is generated, not checked in.
     assert!(!std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/packaging")).exists());
 }

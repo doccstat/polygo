@@ -13,6 +13,9 @@ pub const FILE_NAME: &str = "polygo.lock";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LocaleRecord {
+    /// Source hash for this locale; empty after an explicit v1 migration.
+    #[serde(default)]
+    pub source: String,
     /// Hash of the translation as polygo last wrote it.
     pub hash: String,
     pub provider: String,
@@ -33,8 +36,6 @@ pub struct ReviewNote {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct KeyRecord {
-    /// Hash of the source text the translations were made from.
-    pub source: String,
     #[serde(default)]
     pub locales: BTreeMap<String, LocaleRecord>,
     /// Locales where the last attempt was quarantined for a human (or `--retry-review`).
@@ -57,7 +58,7 @@ fn default_version() -> u32 {
 impl Default for Lock {
     fn default() -> Self {
         Lock {
-            version: default_version(),
+            version: 2,
             keys: BTreeMap::new(),
         }
     }
@@ -153,7 +154,33 @@ impl Status {
 
 impl Lock {
     pub fn from_toml(text: &str) -> Result<Lock> {
-        toml::from_str(text).context("invalid polygo.lock")
+        let lock: Lock = toml::from_str(text).context("invalid polygo.lock")?;
+        anyhow::ensure!(
+            lock.version != 1,
+            "polygo.lock v1 has ambiguous per-locale source history; use `polygo migrate-lock --retranslate` to mark recorded machine translations stale (hand edits are preserved), or remove the lockfile to preserve all existing translations as edited"
+        );
+        anyhow::ensure!(
+            lock.version == 2,
+            "unsupported polygo.lock version {}",
+            lock.version
+        );
+        Ok(lock)
+    }
+
+    /// Explicitly discard v1's ambiguous source provenance, not its translation hashes.
+    pub fn migrate_v1(text: &str) -> Result<Lock> {
+        let mut lock: Lock = toml::from_str(text).context("invalid polygo.lock")?;
+        anyhow::ensure!(
+            lock.version == 1,
+            "migration requires polygo.lock version 1"
+        );
+        for rec in lock.keys.values_mut() {
+            for locale in rec.locales.values_mut() {
+                locale.source.clear();
+            }
+        }
+        lock.version = 2;
+        Ok(lock)
     }
 
     pub fn to_toml(&self) -> String {
@@ -162,16 +189,13 @@ impl Lock {
             self.version
         );
         for (key, rec) in &self.keys {
-            out.push_str(&format!(
-                "\n[keys.{}]\nsource = \"{}\"\n",
-                toml_key(key),
-                rec.source
-            ));
+            out.push_str(&format!("\n[keys.{}]\n", toml_key(key)));
             for (locale, l) in &rec.locales {
                 out.push_str(&format!(
-                    "\n[keys.{}.locales.{}]\nhash = \"{}\"\nprovider = \"{}\"\nmodel = \"{}\"\nat = \"{}\"\n",
+                    "\n[keys.{}.locales.{}]\nsource = \"{}\"\nhash = \"{}\"\nprovider = \"{}\"\nmodel = \"{}\"\nat = \"{}\"\n",
                     toml_key(key),
                     toml_key(locale),
+                    escape(&l.source),
                     l.hash,
                     escape(&l.provider),
                     escape(&l.model),
@@ -227,25 +251,25 @@ impl Lock {
                     }
                     Some(rec) => {
                         let translation = u.translations.get(*locale);
+                        let needs_review = rec
+                            .review
+                            .get(*locale)
+                            .is_some_and(|r| r.source == hash(&u.source));
                         match (rec.locales.get(*locale), translation) {
-                            // Quarantined for this exact source text and still untranslated.
-                            (None, None)
-                                if rec
-                                    .review
-                                    .get(*locale)
-                                    .is_some_and(|r| r.source == hash(&u.source)) =>
-                            {
-                                State::NeedsReview
-                            }
+                            (_, None) if needs_review => State::NeedsReview,
                             // Never translated into this locale: treat like a new key.
                             (None, None) => State::New,
                             // Was translated before, but the translation is gone now.
                             (Some(_), None) => State::Untranslated,
                             (None, Some(_)) => State::Edited,
                             (Some(l), Some(t)) => {
-                                if l.hash != hash(t) {
+                                if l.hash != hash(t)
+                                    || (l.provider == "human" && l.source != hash(&u.source))
+                                {
                                     State::Edited
-                                } else if rec.source != hash(&u.source) {
+                                } else if needs_review {
+                                    State::NeedsReview
+                                } else if l.source != hash(&u.source) {
                                     State::Stale
                                 } else {
                                     State::UpToDate
@@ -267,12 +291,12 @@ impl Lock {
         let mut keys = BTreeMap::new();
         for u in units {
             let mut rec = self.keys.remove(&u.key).unwrap_or_default();
-            rec.source = hash(&u.source);
             for locale in locales {
                 if let Some(t) = u.translations.get(*locale) {
                     rec.locales.insert(
                         (*locale).to_string(),
                         LocaleRecord {
+                            source: hash(&u.source),
                             hash: hash(t),
                             provider: provider.to_string(),
                             model: model.to_string(),
@@ -295,7 +319,6 @@ impl Lock {
         suggestion: Option<&str>,
     ) {
         let rec = self.keys.entry(unit.key.clone()).or_default();
-        rec.source = hash(&unit.source);
         rec.review.insert(
             locale.to_string(),
             ReviewNote {
@@ -317,11 +340,11 @@ impl Lock {
         model: &str,
     ) {
         let rec = self.keys.entry(unit.key.clone()).or_default();
-        rec.source = hash(&unit.source);
         rec.review.remove(locale);
         rec.locales.insert(
             locale.to_string(),
             LocaleRecord {
+                source: hash(&unit.source),
                 hash: hash(translation),
                 provider: provider.to_string(),
                 model: model.to_string(),

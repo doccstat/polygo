@@ -337,10 +337,6 @@ pub fn translate(
             Ok::<(), anyhow::Error>(())
         })?;
     }
-    // Make sure every source hash is recorded even for keys that needed no work.
-    for u in &units {
-        lock.keys.entry(u.key.clone()).or_default().source = crate::core::hash(&u.source);
-    }
     lock.save(&lock_path)?;
     if let Some(mem) = &memory {
         mem.save()?;

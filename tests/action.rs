@@ -221,6 +221,45 @@ fn action_check_mode_annotates_and_fails_on_errors() {
 }
 
 #[test]
+fn action_translation_fails_on_invalid_existing_text_and_pending_review() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir(root.join("locales")).unwrap();
+    fs::write(root.join("locales/en.json"), r#"{"greet":"Hi {{name}}"}"#).unwrap();
+    fs::write(
+        root.join("locales/de.json"),
+        r#"{"greet":"Hallo {{nome}}"}"#,
+    )
+    .unwrap();
+    fs::write(root.join("polygo.toml"), "source_locale = \"en\"\ntarget_locales = [\"de\"]\nmemory = false\ncontext = false\n[[files]]\nformat = \"json\"\npath = \"locales/en.json\"\nlocale_path = \"locales/{locale}.json\"\n[provider]\nkind = \"mock\"\n").unwrap();
+    let run = |drop_key: bool| {
+        let mut cmd = Command::new("bash");
+        cmd.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/action/run.sh"))
+            .current_dir(root)
+            .env("POLYGO_BIN", env!("CARGO_BIN_EXE_polygo"))
+            .env("POLYGO_CONFIG_DIR", root.join("cfg"))
+            .env("DRY_RUN", "1")
+            .env("GITHUB_OUTPUT", root.join("output"));
+        if drop_key {
+            cmd.env("POLYGO_MOCK_DROP_KEY", "greet");
+        }
+        cmd.output().unwrap()
+    };
+    let out = run(false);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(!root.join("output").exists());
+    fs::remove_file(root.join("locales/de.json")).unwrap();
+    assert_eq!(run(true).status.code(), Some(3));
+    let out = run(false);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("still need review"));
+    assert!(
+        !root.join("output").exists(),
+        "failed validation must not publish a changed output"
+    );
+}
+
+#[test]
 fn action_yml_has_a_check_mode() {
     let yml =
         fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/action/action.yml")).unwrap();

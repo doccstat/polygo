@@ -20,8 +20,11 @@ inputs:
     description: "mode: check only. Post the findings as a pull-request review: one inline comment per finding on the diff, with a committable suggestion for every mechanical fix. Needs `pull-requests: write`."
     default: "false"
   version:
-    description: polygo release to install (tag), or "latest"
-    default: latest
+    description: '"source" builds this Action checkout with Cargo (default); alternatively an exact doccstat/polygo release tag, requiring sha256'
+    default: source
+  sha256:
+    description: "Required archive SHA-256 when version selects a release instead of source"
+    default: ""
   locales:
     description: "Comma-separated locales to translate (default: all targets in polygo.toml)"
     default: ""
@@ -55,17 +58,10 @@ runs:
   steps:
     - name: Install polygo
       shell: bash
-      run: |
-        set -euo pipefail
-        v="${{ inputs.version }}"
-        if [ "$v" = "latest" ]; then
-          v=$(curl -fsSL https://api.github.com/repos/Na5co/polygo/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')
-        fi
-        os=$(uname -s | tr '[:upper:]' '[:lower:]'); arch=$(uname -m)
-        case "$arch" in x86_64) arch=x86_64;; aarch64|arm64) arch=aarch64;; esac
-        url="https://github.com/Na5co/polygo/releases/download/${v}/polygo-${v}-${arch}-${os}.tar.gz"
-        mkdir -p "$RUNNER_TEMP/polygo" && curl -fsSL "$url" | tar -xz -C "$RUNNER_TEMP/polygo"
-        echo "$RUNNER_TEMP/polygo" >> "$GITHUB_PATH"
+      env:
+        POLYGO_VERSION: ${{ inputs.version }}
+        POLYGO_SHA256: ${{ inputs.sha256 }}
+      run: bash "${{ github.action_path }}/install.sh"
     - name: Check
       id: check
       if: ${{ inputs.mode == 'check' }}
@@ -109,7 +105,7 @@ runs:
         title: "chore(i18n): update translations"
         commit-message: "chore(i18n): update translations with polygo"
         body: |
-          Translations updated by [polygo](https://github.com/Na5co/polygo).
+          Translations updated by [polygo](https://github.com/doccstat/polygo).
           Review with `polygo review`, or edit the files directly: hand edits are never overwritten.
 
           ${{ steps.run.outputs.coverage }}

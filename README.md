@@ -1,3 +1,18 @@
+# Polygo — maintained fork
+
+This fork keeps the upstream MIT license and adds per-locale source tracking,
+explicit legacy-lockfile migration, and fail-closed translation CI. It remains a
+standalone CLI; applications consume ordinary locale files, not a runtime library.
+
+Use `doccstat/polygo/action@<full-commit-sha>` with a Rust toolchain available on the
+runner: it builds that exact checkout with `Cargo.lock`. See the
+[Action setup](action/README.md) and [v1 lockfile migration](docs/README.md#migrating-version-1).
+For local installation, use `cargo install --locked --git https://github.com/doccstat/polygo --rev <full-commit-sha>`.
+The fork changes are unreleased; the retained upstream version number, crates.io
+package, upstream installers and hosted GitHub App do **not** identify these fixes.
+The upstream overview below remains as feature documentation. No model is bundled;
+generation needs an explicitly configured model endpoint, which can run locally.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/img/logo-dark.svg">

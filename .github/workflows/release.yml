@@ -105,7 +105,7 @@ jobs:
   crates-io:
     needs: release
     runs-on: ubuntu-latest
-    if: ${{ !contains(github.ref_name, '-') }}
+    if: ${{ github.repository == 'Na5co/polygo' && !contains(github.ref_name, '-') }}
     env:
       CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
     steps:
@@ -122,7 +122,7 @@ jobs:
   homebrew-tap:
     needs: release
     runs-on: ubuntu-latest
-    if: ${{ !contains(github.ref_name, '-') }}
+    if: ${{ github.repository == 'Na5co/polygo' && !contains(github.ref_name, '-') }}
     env:
       TAP_GITHUB_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN }}
     steps:

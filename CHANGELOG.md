@@ -2,6 +2,19 @@
 
 All notable changes to polygo. Versions follow [SemVer](https://semver.org); dates are ISO.
 
+## Unreleased — maintained fork
+
+- Track source hashes per locale, so selective and interrupted updates leave
+  unfinished translations stale. Failed updates remain quarantined even when a
+  previous translation exists; hand edits and human approvals stay protected.
+- Lockfile v2 refuses ambiguous v1 history until an explicit
+  `polygo migrate-lock --retranslate` decision. Locale files are not migrated or
+  overwritten by that command; inspect the next translation dry run.
+- The Action builds its own pinned source by default. Optional fork release
+  downloads require an exact tag and archive digest. Translation errors, failed
+  checks and pending review block commits/PRs. Upstream-only cloud deployment,
+  crates.io publication and Homebrew updates are disabled on forks.
+
 ## 0.1.9 — 2026-09-24
 
 - Merging is deploying: a push to `main` touching `bot/`, `src/` or the manifests builds the image and rolls out a Cloud Run revision, then fails the job if that revision cannot answer `/health`. Keyless — GitHub's OIDC token is exchanged through Workload Identity Federation for a short-lived credential, bound to this repository, so there is no service-account key to leak. The hosted app had already drifted behind the code three times in an afternoon of hand deploys.

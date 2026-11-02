@@ -135,3 +135,66 @@ fn lockfile_dropped_keys_are_pruned_on_record() {
     lock.record_all(&units, &["de"], "mock", "m");
     assert!(!lock.to_toml().contains("[keys.save]"));
 }
+
+#[test]
+fn recording_and_quarantining_one_locale_do_not_change_another() {
+    let mut units = project();
+    let mut lock = Lock::default();
+    lock.record_all(&units, &["de", "fr"], "mock", "m");
+    units[0].source = "Save changes".into();
+    lock.record_all(&units, &["de"], "mock", "m");
+    assert_eq!(
+        lock.status(&units, &["fr"]).keys("fr", State::Stale),
+        vec!["save"]
+    );
+    lock.quarantine(&units[0], "de", "bad output", None);
+    let status = lock.status(&units, &["de", "fr"]);
+    assert_eq!(status.keys("de", State::NeedsReview), vec!["save"]);
+    assert_eq!(status.keys("fr", State::Stale), vec!["save"]);
+    assert_eq!(Lock::from_toml(&lock.to_toml()).unwrap(), lock);
+}
+
+#[test]
+fn human_approvals_remain_protected_when_the_source_changes() {
+    let mut units = project();
+    let mut lock = Lock::default();
+    lock.record_all(&units, &["de"], "human", "review");
+    units[0].source = "Save changes".into();
+    let status = lock.status(&units, &["de"]);
+    assert_eq!(status.keys("de", State::Edited), vec!["save"]);
+    assert!(status.work("de").is_empty());
+}
+
+#[test]
+fn legacy_migration_is_explicit_and_does_not_trust_shared_source_hashes() {
+    let units = project();
+    let mut lock = Lock::default();
+    lock.record_all(&units, &["de"], "mock", "m");
+    lock.record_all(&units, &["fr"], "human", "review");
+    let mut legacy: toml::Value = toml::from_str(&lock.to_toml()).unwrap();
+    legacy["version"] = toml::Value::Integer(1);
+    for (_, key) in legacy["keys"].as_table_mut().unwrap().iter_mut() {
+        key.as_table_mut().unwrap().insert(
+            "source".into(),
+            toml::Value::String(polygo::core::hash("Save")),
+        );
+        for (_, locale) in key["locales"].as_table_mut().unwrap().iter_mut() {
+            locale.as_table_mut().unwrap().remove("source");
+        }
+    }
+    let text = toml::to_string(&legacy).unwrap();
+    assert!(
+        Lock::from_toml(&text)
+            .unwrap_err()
+            .to_string()
+            .contains("migrate-lock --retranslate")
+    );
+    let migrated = Lock::migrate_v1(&text).unwrap();
+    assert_eq!(migrated.version, 2);
+    let status = migrated.status(&units, &["de", "fr"]);
+    assert_eq!(status.count("de", State::Stale), 3);
+    assert_eq!(status.count("fr", State::Edited), 3);
+    assert_eq!(Lock::from_toml(&migrated.to_toml()).unwrap(), migrated);
+    assert!(Lock::migrate_v1(&migrated.to_toml()).is_err());
+    assert!(Lock::from_toml("version = 99").is_err());
+}

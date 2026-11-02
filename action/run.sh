@@ -12,15 +12,14 @@ ARGS=()
 [ -n "${POLYGO_ARGS:-}" ] && ARGS+=(${POLYGO_ARGS})
 
 echo "::group::polygo status (before)"; "$BIN" status || true; echo "::endgroup::"
-set +e
 "$BIN" translate ${ARGS[@]+"${ARGS[@]}"}
-rc=$?
-set -e
-# 3 = some strings quarantined for review; still worth committing what was written.
-if [ $rc -ne 0 ] && [ $rc -ne 3 ]; then
-  echo "::error::polygo translate failed (exit $rc)"; exit $rc
-fi
-echo "::group::polygo check"; "$BIN" check || echo "::warning::polygo check reported problems"; echo "::endgroup::"
+echo "::group::polygo check"; "$BIN" check; echo "::endgroup::"
+status_json="$("$BIN" status --json)"
+python3 -c 'import json, sys
+pending = sum(locale["needs_review"] for locale in json.load(sys.stdin)["locales"].values())
+if pending:
+    sys.exit(f"::error::{pending} translation(s) still need review; refusing to publish")
+' <<< "$status_json"
 
 if git diff --quiet && [ -z "$(git ls-files --others --exclude-standard)" ]; then
   echo "no translation changes"

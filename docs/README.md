@@ -91,7 +91,28 @@ States shown by `polygo status` (`--keys` lists the keys in each state, with the
 Plural forms appear as `key#plural.<category>` and count only for the locales that need that category.
 | `up-to-date` | translation matches the current source |
 
-Delete `polygo.lock` to re-translate everything except `edited` strings (pre-existing translations are treated as human).
+Source hashes are stored **per key and locale** in lockfile version 2. Updating one
+locale, or failing midway through a run, cannot mark another locale current.
+A failed update retains the previous text and stays `needs-review` until an
+explicit `--retry-review` or review decision. Hand edits and review-approved human
+translations remain protected when the source changes.
+
+### Migrating version 1
+
+Version 1 used a shared source hash that may already have marked unfinished locales
+current. Normal commands refuse that ambiguous history rather than silently
+choosing a migration. Choose one of these policies:
+
+- `polygo migrate-lock --retranslate`: update only the lockfile, mark recorded
+  machine translations stale, and preserve translation hashes so hand edits and
+  human approvals remain protected. Then inspect `polygo translate --dry-run`
+  before generating text. Review/quarantine notes are retained. This makes no
+  model calls and does not edit locale files.
+- Remove `polygo.lock` yourself to preserve **all** existing translations as
+  hand-edited. This loses source tracking for those entries; they will not be
+  automatically regenerated, even when the source changes.
+
+Commit the chosen result. Do not use an older CLI to write a version 2 lockfile.
 
 ## Translation memory
 
@@ -158,6 +179,7 @@ so point it only at a collector you trust with your strings.
 | `polygo audit [--locale] [--judge gemma4] [--threshold 3] [--fix] [--json]` | a second model grades translations 1 to 5 with reasons; exit 1 when anything is flagged |
 | `polygo pseudo [--locale en-XA]` | write a pseudo-locale to catch hardcoded strings and truncation |
 | `polygo memory [--forget]` | cross-project translation memory |
+| `polygo migrate-lock --retranslate` | explicitly migrate v1 history, retaining edits and marking machine translations stale; no model call |
 | `polygo status [--keys] [--locale L] [--json] [--markdown]` | counts per locale; `--keys` lists the keys behind them; `--markdown` is a coverage table for a README or PR |
 | `polygo review [--port 4133] [--open]` | local page to approve or reject quarantined translations |
 

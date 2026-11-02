@@ -20,6 +20,12 @@ enum Commands {
     /// Translate new or changed strings into every target locale.
     #[command(after_help = TRANSLATE_EXAMPLES)]
     Translate(TranslateArgs),
+    /// Upgrade a v1 lockfile without changing any locale files or calling a model.
+    MigrateLock {
+        /// Mark recorded machine translations stale; keep hand edits and human approvals.
+        #[arg(long, required = true)]
+        retranslate: bool,
+    },
     /// A second model grades existing translations (meaning, grammar, register) and says why.
     #[command(after_help = AUDIT_EXAMPLES)]
     Audit {
@@ -403,6 +409,7 @@ fn main() {
     let cli = Cli::parse();
     let result = match cli.command {
         Commands::Translate(args) => translate(&cli.root, args),
+        Commands::MigrateLock { retranslate: _ } => migrate_lock(&cli.root),
         Commands::Audit {
             locale,
             judge,
@@ -495,7 +502,19 @@ fn main() {
     }
 }
 
+fn migrate_lock(root: &Path) -> Result<()> {
+    let path = root.join(polygo::lockfile::FILE_NAME);
+    let text = std::fs::read_to_string(&path).context("reading polygo.lock")?;
+    Lock::migrate_v1(&text)?.save(&path)?;
+    println!(
+        "Migrated polygo.lock to v2; locale files unchanged. Review `polygo translate --dry-run` before regenerating recorded machine translations. Hand edits and human approvals remain protected."
+    );
+    Ok(())
+}
+
 fn translate(root: &Path, args: TranslateArgs) -> Result<()> {
+    // Refuse ambiguous legacy state before offering a model download.
+    Lock::load(&root.join(polygo::lockfile::FILE_NAME))?;
     let cfg = Config::load(root)?;
     if cfg.target_locales.is_empty() {
         anyhow::bail!(

@@ -1,7 +1,15 @@
 # polygo GitHub Action
 
 Two modes. `check` needs no model, no secrets and no `polygo.toml`; `translate` needs a
-provider and opens a pull request.
+provider and opens a pull request only after validation succeeds. Both modes run
+on an Ubuntu runner with Bash, Python 3 and a Rust toolchain (CI uses stable).
+The default `version: source` builds the exact Action checkout with `Cargo.lock`,
+not an upstream release. Pin the Action to a reviewed full commit SHA.
+
+For local models, install/start the chosen runtime and obtain the model in earlier
+workflow steps; this Action does neither. No always-on translation service is
+required. Prefer committing XML and `polygo.lock` so packaging does not repeat
+inference on every build.
 
 ## `mode: check` — fail the build on broken translations
 
@@ -13,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: Na5co/polygo/action@v0
+      - uses: doccstat/polygo/action@<full-commit-sha>
         with:
           mode: check
           # path: app/src/main/res     # a file or directory when there is no polygo.toml
@@ -42,7 +50,7 @@ commit `polygo-baseline.json`: the Action then fails only on findings that are n
       pull-requests: write
     steps:
       - uses: actions/checkout@v4
-      - uses: Na5co/polygo/action@v0
+      - uses: doccstat/polygo/action@<full-commit-sha>
         with:
           mode: check
           review: "true"
@@ -78,7 +86,7 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@v4
-      - uses: Na5co/polygo/action@v0
+      - uses: doccstat/polygo/action@<full-commit-sha>
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}   # or ANTHROPIC_API_KEY, or point polygo.toml at your own endpoint
         with:
@@ -87,9 +95,12 @@ jobs:
           pr: "true"               # "false" commits straight to the branch
 ```
 
-The action never overwrites human edits (they are recorded as `edited` in `polygo.lock`) and
-leaves anything the model could not translate well as `needs-review` for `polygo review`.
-Outputs: `changed`, `coverage` (a Markdown table for the PR body).
+The action protects human edits. Translation failures, validation errors and
+outstanding `needs-review` entries stop the job **before** a commit or PR is
+created, including on a rerun of a previously quarantined batch. Review the
+remaining entries or explicitly retry them with `args: --retry-review`.
+Outputs on success: `changed`, `coverage` (a Markdown table for the PR body).
+Structural validation does not establish semantic translation quality.
 
 ## Pre-commit
 
@@ -111,5 +122,11 @@ Or a plain git hook: `printf '#!/bin/sh\nexec polygo check\n' > .git/hooks/pre-c
 
 ## Versions
 
-`@v0` follows the latest 0.x release; pin `@v0.1.3` for an exact one. The action installs the
-matching polygo binary (`version:` overrides it).
+`version: source` (default) builds the source at the Action's pinned revision.
+Provision Rust before the Action; Cargo downloads the locked build dependencies.
+
+Alternatively, after a fork release exists, set `version` to its exact tag and
+`sha256` to the reviewed SHA-256 of the archive for the runner's architecture.
+Only `doccstat/polygo` release assets are downloaded; verification happens before
+extraction. The Action refuses `latest` and release downloads without a digest.
+Pinning the Action alone does not pin an explicitly selected release binary.
