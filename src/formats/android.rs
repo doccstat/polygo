@@ -319,6 +319,50 @@ fn strip_cdata(raw: &str) -> &str {
 
 /// Decode XML entities and Android string escapes into plain text. Inline markup is left as-is.
 pub fn decode(raw: &str) -> String {
+    map_text(raw, decode_text)
+}
+
+// Attribute quotes/entities are XML, not Android string escapes.
+fn map_text(value: &str, transform: fn(&str) -> String) -> String {
+    let mut out = String::new();
+    let mut start = 0;
+    let mut i = 0;
+    let bytes = value.as_bytes();
+    while i < bytes.len() {
+        if bytes[i] == b'<' {
+            let name = i + 1 + usize::from(bytes.get(i + 1) == Some(&b'/'));
+            if bytes.get(name).is_some_and(u8::is_ascii_alphabetic) {
+                let mut quote = None;
+                let mut end = i + 1;
+                while end < bytes.len() {
+                    let c = bytes[end];
+                    if quote == Some(c) {
+                        quote = None;
+                    } else if quote.is_none() {
+                        if c == b'\'' || c == b'"' {
+                            quote = Some(c);
+                        } else if c == b'>' {
+                            break;
+                        }
+                    }
+                    end += 1;
+                }
+                if end < bytes.len() {
+                    out.push_str(&transform(&value[start..i]));
+                    out.push_str(&value[i..=end]);
+                    i = end + 1;
+                    start = i;
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+    out.push_str(&transform(&value[start..]));
+    out
+}
+
+fn decode_text(raw: &str) -> String {
     let unescaped = decode_entities(raw);
     let mut out = String::with_capacity(unescaped.len());
     let mut chars = unescaped.chars().peekable();
@@ -390,6 +434,15 @@ fn decode_entities(s: &str) -> String {
 /// entity), quotes and apostrophes backslash-escaped, newlines/tabs as `\n`/`\t`, and a
 /// leading `@` or `?` escaped. `<`/`>` are left alone so inline markup keeps working.
 pub fn encode(text: &str) -> String {
+    let encoded = map_text(text, encode_text);
+    if text.starts_with(['@', '?']) {
+        format!("\\{encoded}")
+    } else {
+        encoded
+    }
+}
+
+fn encode_text(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 8);
     let mut i = 0;
     while i < text.len() {
@@ -410,9 +463,6 @@ pub fn encode(text: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\t' => out.push_str("\\t"),
             '\\' => out.push_str("\\\\"),
-            '@' | '?' if i == 0 => {
-                let _ = write!(out, "\\{c}");
-            }
             _ => out.push(c),
         }
         i += c.len_utf8();
@@ -421,6 +471,35 @@ pub fn encode(text: &str) -> String {
 }
 
 impl Document {
+    /// New locale: retain namespace bindings, not source-only attributes or values.
+    pub fn empty_locale(&self) -> Result<Document> {
+        let mut reader = Reader::from_str(&self.text);
+        let mut namespaces = String::new();
+        loop {
+            match reader.read_event()? {
+                Event::Start(tag) | Event::Empty(tag) if tag.name().as_ref() == b"resources" => {
+                    for attr in tag.attributes() {
+                        let attr = attr?;
+                        if attr.key.as_ref() == b"xmlns" || attr.key.as_ref().starts_with(b"xmlns:")
+                        {
+                            write!(
+                                namespaces,
+                                " {}=\"{}\"",
+                                std::str::from_utf8(attr.key.as_ref())?,
+                                escape_attr(&attr.unescape_value()?)
+                            )?;
+                        }
+                    }
+                    return parse(
+                        &empty_file().replace("<resources>", &format!("<resources{namespaces}>")),
+                    );
+                }
+                Event::Eof => bail!("missing resources element"),
+                _ => {}
+            }
+        }
+    }
+
     /// Index of the entry named `name`, if any.
     pub fn index_of(&self, name: &str) -> Option<usize> {
         self.entries.iter().position(|e| e.name == name)

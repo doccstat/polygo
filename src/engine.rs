@@ -567,7 +567,7 @@ impl Workspace {
                         let doc = if path.exists() {
                             formats::android::parse(&crate::formats::read_text(&path)?)?
                         } else {
-                            formats::android::parse(&formats::android::empty_file())?
+                            source.empty_locale()?
                         };
                         locales
                             .entry(locale.to_string())

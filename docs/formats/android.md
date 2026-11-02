@@ -11,9 +11,9 @@ path = "app/src/main/res/values/strings.xml"
 locale_path = "app/src/main/res/values-{android_locale}/strings.xml"
 ```
 
-`{android_locale}` turns `pt-BR` into `pt-rBR` and `zh-Hans` into `b+zh+Hans`; `{locale}` inserts the locale as written. Locale files that don't exist yet are created with the source file's XML declaration and indentation.
+`{android_locale}` turns `pt-BR` into `pt-rBR` and `zh-Hans` into `b+zh+Hans`; `{locale}` inserts the locale as written. Locale files that don't exist yet use UTF-8, four-space indentation and the source file's namespace declarations (not source-only attributes such as `tools:locale`).
 
-`translatable="false"` strings are skipped. Values are decoded (`\'`, `\n`, `&amp;`, `<![CDATA[...]]>`) for the model and re-encoded on write; Inline markup (`<b>`, `<xliff:g>`) is kept inside the value and passed to the model as text; the placeholders it wraps are still checked.
+`translatable="false"` strings are skipped. Values are decoded (`\'`, `\n`, `&amp;`, `<![CDATA[...]]>`) for the model and re-encoded on write; Inline markup (`<b>`, `<xliff:g>`) is kept inside the value and passed to the model as text; XML attribute quotes/entities are not Android-escaped, and the placeholders it wraps are still checked. Run independent Android XML parsing/lint/build checks too; the CLI's checks are not an XML namespace validator or a substitute for `aapt2`.
 
 ## Plurals
 

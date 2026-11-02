@@ -4,6 +4,8 @@ All notable changes to polygo. Versions follow [SemVer](https://semver.org); dat
 
 ## Unreleased — maintained fork
 
+- Preserve inline Android XML attribute quotes/entities during text encoding and
+  decoding; copy source namespace declarations when creating locale catalogs.
 - Track source hashes per locale, so selective and interrupted updates leave
   unfinished translations stale. Failed updates remain quarantined even when a
   previous translation exists; hand edits and human approvals stay protected.
